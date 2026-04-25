@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MITM Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #0a0c0f;
+    --surface:  #111418;
+    --border:   #1e2328;
+    --border2:  #2a3038;
+    --text:     #c8d0d8;
+    --muted:    #4a5568;
+    --accent:   #00d4aa;
+    --accent2:  #0099ff;
+    --dns-clr:  #00d4aa;
+    --ip-clr:   #4a9eff;
+    --warn:     #f59e0b;
+    --red:      #ef4444;
+    --mono:     'IBM Plex Mono', monospace;
+    --sans:     'IBM Plex Sans', sans-serif;
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  /* ── LAYOUT ── */
+  .shell {
+    display: grid;
+    grid-template-rows: 52px 1fr;
+    grid-template-columns: 260px 1fr;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* ── TOPBAR ── */
+  .topbar {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .topbar-title {
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .topbar-sep { width: 1px; height: 20px; background: var(--border2); }
+  .topbar-info { font-size: 11px; color: var(--muted); }
+  .topbar-info span { color: var(--text); }
+
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+    margin-left: auto;
+    transition: background 0.3s;
+  }
+  .status-dot.live  { background: var(--accent); box-shadow: 0 0 6px var(--accent); animation: pulse 2s infinite; }
+  .status-dot.error { background: var(--red); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  .status-label { font-size: 11px; color: var(--muted); }
+
+  /* ── SIDEBAR ── */
+  .sidebar {
+    border-right: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .sidebar-section {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sidebar-label {
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+
+  /* Stats */
+  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+  }
+  .stat-val {
+    font-size: 22px;
+    font-weight: 300;
+    color: var(--text);
+    line-height: 1;
+    margin-bottom: 4px;
+    transition: color 0.2s;
+  }
+  .stat-val.flash { color: var(--accent); }
+  .stat-key { font-size: 10px; color: var(--muted); letter-spacing: 0.05em; }
+
+  /* Target info */
+  .info-row { display: flex; flex-direction: column; gap: 6px; }
+  .info-item { display: flex; justify-content: space-between; align-items: center; }
+  .info-item-key { font-size: 11px; color: var(--muted); }
+  .info-item-val { font-size: 11px; color: var(--text); font-family: var(--mono); }
+  .badge {
+    display: inline-block;
+    font-size: 9px;
+    font-weight: 500;
+    padding: 2px 6px;
+    border-radius: 3px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .badge-on  { background: #0d3326; color: var(--accent); }
+  .badge-off { background: #2a1a1a; color: var(--red); }
+
+  /* Legend */
+  .legend { display: flex; flex-direction: column; gap: 8px; }
+  .legend-row { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
+  .legend-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+
+  /* Domain list in sidebar */
+  .domain-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px 0;
+  }
+  .domain-list::-webkit-scrollbar { width: 3px; }
+  .domain-list::-webkit-scrollbar-track { background: transparent; }
+  .domain-list::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  .domain-item {
+    padding: 5px 16px;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: color 0.2s;
+    animation: fadeIn 0.3s ease;
+  }
+  .domain-item:hover { color: var(--text); }
+  .domain-item.new { color: var(--dns-clr); }
+
+  /* ── MAIN PANEL ── */
+  .main {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Log header */
+  .log-header {
+    display: grid;
+    grid-template-columns: 80px 48px 1fr;
+    gap: 0;
+    padding: 8px 20px;
+    border-bottom: 1px solid var(--border);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+
+  /* Log feed */
+  .log-feed {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0;
+  }
+  .log-feed::-webkit-scrollbar { width: 3px; }
+  .log-feed::-webkit-scrollbar-track { background: transparent; }
+  .log-feed::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  .log-row {
+    display: grid;
+    grid-template-columns: 80px 48px 1fr;
+    gap: 0;
+    padding: 7px 20px;
+    border-bottom: 1px solid var(--border);
+    animation: slideIn 0.25s ease;
+    transition: background 0.15s;
+  }
+  .log-row:hover { background: var(--surface); }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+
+  .log-time { color: var(--muted); font-size: 12px; }
+
+  .log-type {
+    font-size: 10px;
+    font-weight: 500;
+    padding: 2px 5px;
+    border-radius: 3px;
+    letter-spacing: 0.04em;
+    align-self: center;
+    text-align: center;
+    width: 36px;
+  }
+  .log-type.dns { background: #0a2e26; color: var(--dns-clr); }
+  .log-type.ip  { background: #0a1e36; color: var(--ip-clr); }
+
+  .log-dest {
+    font-size: 12px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-left: 12px;
+    align-self: center;
+  }
+  .log-dest.dns { color: var(--dns-clr); }
+  .log-dest.ip  { color: var(--text); }
+
+  /* Empty state */
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    gap: 10px;
+    color: var(--muted);
+  }
+  .empty-state .big   { font-size: 11px; letter-spacing: 0.05em; }
+  .empty-state .small { font-size: 10px; color: #2a3038; }
+
+  /* Waiting animation */
+  .blink { animation: blink 1.2s infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+  /* Error toast */
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: #2a0f0f;
+    border: 1px solid var(--red);
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-size: 12px;
+    color: var(--red);
+    opacity: 0;
+    transform: translateY(8px);
+    transition: all 0.3s;
+    pointer-events: none;
+    max-width: 320px;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* Elapsed timer */
+  #elapsed { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+
+<div class="shell">
+
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="topbar-title">MITM Monitor</div>
+    <div class="topbar-sep"></div>
+    <div class="topbar-info">Victim&nbsp;<span id="hdr-victim">—</span></div>
+    <div class="topbar-sep"></div>
+    <div class="topbar-info">Router&nbsp;<span id="hdr-router">—</span></div>
+    <div class="topbar-sep"></div>
+    <div class="topbar-info">Elapsed&nbsp;<span id="elapsed">00:00</span></div>
+    <div class="status-dot" id="status-dot"></div>
+    <div class="status-label" id="status-label">Connecting...</div>
+  </header>
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Stats</div>
+      <div class="stat-grid">
+        <div class="stat-box">
+          <div class="stat-val" id="s-arp">0</div>
+          <div class="stat-key">ARP sent</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="s-pkts">0</div>
+          <div class="stat-key">Packets</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="s-dns">0</div>
+          <div class="stat-key">Domains</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="s-ips">0</div>
+          <div class="stat-key">IPs seen</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Target</div>
+      <div class="info-row">
+        <div class="info-item">
+          <span class="info-item-key">Victim IP</span>
+          <span class="info-item-val" id="inf-victim">—</span>
+        </div>
+        <div class="info-item">
+          <span class="info-item-key">Victim MAC</span>
+          <span class="info-item-val" id="inf-vmac">—</span>
+        </div>
+        <div class="info-item">
+          <span class="info-item-key">Router IP</span>
+          <span class="info-item-val" id="inf-router">—</span>
+        </div>
+        <div class="info-item">
+          <span class="info-item-key">Router MAC</span>
+          <span class="info-item-val" id="inf-rmac">—</span>
+        </div>
+        <div class="info-item">
+          <span class="info-item-key">ARP Poison</span>
+          <span class="badge badge-off" id="inf-status">Waiting</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Legend</div>
+      <div class="legend">
+        <div class="legend-row">
+          <div class="legend-dot" style="background:var(--dns-clr)"></div>
+          DNS — domain name resolved
+        </div>
+        <div class="legend-row">
+          <div class="legend-dot" style="background:var(--ip-clr)"></div>
+          IP — direct connection
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-section" style="flex-shrink:0">
+      <div class="sidebar-label">Captured domains</div>
+    </div>
+    <div class="domain-list" id="domain-list">
+      <div class="domain-item" style="font-style:italic">None yet...</div>
+    </div>
+
+  </aside>
+
+  <!-- MAIN LOG -->
+  <main class="main">
+    <div class="log-header">
+      <span>Time</span>
+      <span>Type</span>
+      <span style="padding-left:12px">Destination</span>
+    </div>
+    <div class="log-feed" id="log-feed">
+      <div class="empty-state">
+        <div class="big"><span class="blink">_</span> Waiting for traffic...</div>
+        <div class="small">ARP poisoning in progress</div>
+      </div>
+    </div>
+  </main>
+
+</div>
+
+<!-- Error toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+const evtSource = new EventSource("http://127.0.0.1:5000/stream");
+
+const feed  = document.getElementById("log-feed");
+const dlist = document.getElementById("domain-list");
+
+let firstEvent    = true;
+let elapsedSec    = 0;
+let timerInterval = null;
+
+// ── ELAPSED TIMER ──────────────────────────────────────────────
+// Driven by server's elapsed value (synced on every stats event).
+// Falls back to local tick so the display never freezes.
+
+function renderElapsed(sec) {
+  const m = String(Math.floor(sec / 60)).padStart(2, "0");
+  const s = String(sec % 60).padStart(2, "0");
+  document.getElementById("elapsed").textContent = `${m}:${s}`;
+}
+
+function startTimer() {
+  if (timerInterval) return;
+  timerInterval = setInterval(() => {
+    elapsedSec++;
+    renderElapsed(elapsedSec);
+  }, 1000);
+}
+
+// ── SSE EVENTS ─────────────────────────────────────────────────
+evtSource.onopen = () => {
+  setStatus("live", "Live");
+};
+
+evtSource.onerror = () => {
+  setStatus("error", "Disconnected");
+  showToast("Connection lost — retrying…");
+};
+
+evtSource.onmessage = function(event) {
+  const d = JSON.parse(event.data);
+
+  if (d.kind === "ping") return;
+
+  // ── READY ──
+  if (d.kind === "ready") {
+    document.getElementById("hdr-victim").textContent = d.victim_ip;
+    document.getElementById("hdr-router").textContent = d.router_ip;
+    document.getElementById("inf-victim").textContent = d.victim_ip;
+    document.getElementById("inf-router").textContent = d.router_ip;
+    document.getElementById("inf-vmac").textContent   = d.victim_mac;
+    document.getElementById("inf-rmac").textContent   = d.router_mac;
+
+    document.getElementById("inf-status").textContent = "Active";
+    document.getElementById("inf-status").className   = "badge badge-on";
+
+    setStatus("live", "Intercepting");
+    startTimer();
+  }
+
+  // ── TRAFFIC ──
+  if (d.kind === "traffic") {
+    if (firstEvent) {
+      feed.innerHTML = "";
+      firstEvent = false;
+    }
+
+    addRow(d);
+
+    if (d.type === "DNS") addDomain(d.dest);
+
+    scrollFeed();
+  }
+
+  // ── STATS ──
+  if (d.kind === "stats") {
+    flashStat("s-arp",  d.arp);
+    flashStat("s-pkts", d.packets);
+    flashStat("s-dns",  d.domains);
+    flashStat("s-ips",  d.ips);
+
+    // FIX: sync elapsed from server instead of drifting locally
+    if (typeof d.elapsed === "number" && d.elapsed > 0) {
+      elapsedSec = d.elapsed;
+      renderElapsed(elapsedSec);
+      startTimer();  // no-op if already running
+    }
+
+    // Reflect ready state if we reconnected mid-session
+    if (d.status === "active" && d.victim_ip && d.victim_ip !== "—") {
+      document.getElementById("hdr-victim").textContent = d.victim_ip;
+      document.getElementById("hdr-router").textContent = d.router_ip;
+      document.getElementById("inf-victim").textContent = d.victim_ip;
+      document.getElementById("inf-router").textContent = d.router_ip;
+      document.getElementById("inf-vmac").textContent   = d.victim_mac;
+      document.getElementById("inf-rmac").textContent   = d.router_mac;
+      document.getElementById("inf-status").textContent = "Active";
+      document.getElementById("inf-status").className   = "badge badge-on";
+      setStatus("live", "Intercepting");
+    }
+  }
+};
+
+// ── UI HELPERS ─────────────────────────────────────────────────
+function addRow(d) {
+  const row  = document.createElement("div");
+  row.className = "log-row";
+  const type = d.type.toLowerCase();
+  row.innerHTML = `
+    <span class="log-time">${d.time}</span>
+    <span class="log-type ${type}">${d.type}</span>
+    <span class="log-dest ${type}">${d.dest}</span>
+  `;
+  feed.appendChild(row);
+
+  // cap log at 200 rows
+  while (feed.children.length > 200) {
+    feed.removeChild(feed.firstChild);
+  }
+}
+
+function addDomain(domain) {
+  // remove placeholder
+  const placeholder = dlist.querySelector(".domain-item[style]");
+  if (placeholder) dlist.innerHTML = "";
+
+  // skip if already listed
+  const existing = [...dlist.querySelectorAll(".domain-item")];
+  if (existing.some(el => el.textContent === domain)) return;
+
+  const item = document.createElement("div");
+  item.className   = "domain-item new";
+  item.textContent = domain;
+  item.title       = domain;      // tooltip for long names
+  dlist.prepend(item);
+
+  setTimeout(() => item.classList.remove("new"), 1500);
+}
+
+function scrollFeed() {
+  feed.scrollTop = feed.scrollHeight;
+}
+
+function flashStat(id, val) {
+  if (val === undefined || val === null) return;
+  const el = document.getElementById(id);
+  if (el.textContent !== String(val)) {
+    el.textContent = val;
+    el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 400);
+  }
+}
+
+function setStatus(state, label) {
+  const dot = document.getElementById("status-dot");
+  const lbl = document.getElementById("status-label");
+  dot.className   = "status-dot " + (state === "live" ? "live" : state === "error" ? "error" : "");
+  lbl.textContent = label;
+}
+
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 4000);
+}
+</script>
+</body>
+</html>
