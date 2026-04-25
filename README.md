@@ -94,7 +94,7 @@ This project is intended for educational purposes only.
 Do not use this tool on networks without proper authorization.
 
 ## Author
-Your Name
+PAVANI R 
 
 ## License
 This project is for academic and educational use only.
